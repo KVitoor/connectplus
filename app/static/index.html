@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ConnectPlus</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px system-ui,sans-serif;max-width:640px;margin:auto;padding:16px}
+input,textarea,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #8886;box-sizing:border-box}
+input,textarea{width:100%;margin-bottom:8px}
+button{cursor:pointer;background:#2563eb;color:#fff;border:0}
+article{border:1px solid #8886;border-radius:10px;padding:0 14px 14px;margin-top:12px}
+p{white-space:pre-wrap;overflow-wrap:anywhere}
+small{opacity:.7}
+header{display:flex;justify-content:space-between;align-items:center}
+#msg{color:#dc2626}
+</style>
+</head>
+<body>
+<header><h1>ConnectPlus</h1><button id="sair" hidden>Sair</button></header>
+<div id="msg" role="alert"></div>
+<form id="login" hidden>
+  <input name="username" placeholder="Usuário" required>
+  <input name="password" type="password" placeholder="Senha" required>
+  <button>Entrar</button>
+</form>
+<main id="app" hidden>
+  <form id="editor" hidden>
+    <input name="titulo" placeholder="Título" maxlength="200" required>
+    <textarea name="conteudo" placeholder="Conteúdo" rows="4" required></textarea>
+    <button>Salvar</button> <button type="reset">Limpar</button>
+  </form>
+  <div id="lista"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let token = sessionStorage.getItem("token"), admin = false, editando = null;
+
+async function api(url, opcoes = {}) {
+  $("msg").textContent = "";
+  const r = await fetch(url, {...opcoes, headers: {...opcoes.headers, ...(token && {Authorization: "Bearer " + token})}});
+  if (r.status === 401) sair();
+  if (!r.ok) {
+    const erro = await r.json().catch(() => ({}));
+    const texto = typeof erro.detail === "string" ? erro.detail : "Não foi possível concluir. Confira os dados.";
+    $("msg").textContent = texto;
+    throw new Error(texto);
+  }
+  return r.status === 204 ? null : r.json();
+}
+
+function el(tag, texto) { const e = document.createElement(tag); e.textContent = texto; return e; }
+
+function sair() {
+  token = null; editando = null; sessionStorage.removeItem("token");
+  $("editor").reset(); $("lista").replaceChildren();
+  $("login").hidden = false; $("app").hidden = $("sair").hidden = true;
+}
+
+async function entrar() {
+  admin = (await api("/auth/me")).perfil === "administrador";
+  $("login").hidden = true; $("app").hidden = $("sair").hidden = false;
+  $("editor").hidden = !admin;
+  await listar();
+}
+
+async function listar() {
+  const itens = await api("/comunicados");
+  $("lista").replaceChildren(...itens.map(c => {
+    const a = document.createElement("article");
+    const data = new Date(/Z|\+/.test(c.data_publicacao) ? c.data_publicacao : c.data_publicacao + "Z");
+    a.append(el("h2", c.titulo), el("small", c.autor.nome + " · " + data.toLocaleString("pt-BR")), el("p", c.conteudo));
+    if (admin) {
+      const editar = el("button", "Editar"), excluir = el("button", "Excluir");
+      editar.onclick = () => {
+        editando = c.id;
+        $("editor").titulo.value = c.titulo; $("editor").conteudo.value = c.conteudo;
+        $("editor").scrollIntoView();
+      };
+      excluir.onclick = async () => {
+        if (!confirm("Excluir este comunicado?")) return;
+        await api("/comunicados/" + c.id, {method: "DELETE"});
+        if (editando === c.id) $("editor").reset();
+        await listar();
+      };
+      a.append(editar, " ", excluir);
+    }
+    return a;
+  }));
+  if (!itens.length) $("lista").append(el("p", "Nenhum comunicado ainda."));
+}
+
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  token = null;
+  const r = await api("/auth/login", {method: "POST", body: new URLSearchParams(new FormData(e.target))});
+  token = r.access_token; sessionStorage.setItem("token", token);
+  e.target.reset();
+  await entrar();
+};
+$("editor").onsubmit = async e => {
+  e.preventDefault();
+  await api(editando ? "/comunicados/" + editando : "/comunicados", {
+    method: editando ? "PUT" : "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(Object.fromEntries(new FormData(e.target)))
+  });
+  e.target.reset();
+  await listar();
+};
+$("editor").onreset = () => editando = null;
+$("sair").onclick = sair;
+token ? entrar() : sair();
+</script>
+</body>
+</html>

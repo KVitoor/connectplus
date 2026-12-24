@@ -1,6 +1,9 @@
+import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 
 from . import models
@@ -9,8 +12,8 @@ from .routers import auth, comunicados
 from .security import hash_senha
 
 USUARIOS_INICIAIS = [
-    {"nome": "Administrador ConnectPlus", "username": "admin", "senha": "admin123", "perfil": "administrador"},
-    {"nome": "Colaborador ConnectPlus", "username": "colaborador", "senha": "colab123", "perfil": "colaborador"},
+    {"nome": "Administrador ConnectPlus", "username": "admin", "senha": os.getenv("ADMIN_PASSWORD", "admin123"), "perfil": "administrador"},
+    {"nome": "Colaborador ConnectPlus", "username": "colaborador", "senha": os.getenv("COLAB_PASSWORD", "colab123"), "perfil": "colaborador"},
 ]
 
 
@@ -35,15 +38,15 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="ConnectPlus - API de Comunicados Internos",
-    description=(
-        "Publicação e consulta de comunicados internos.\n\n"
-        "**Contas de demonstração:** `admin` / `admin123` (administrador) e "
-        "`colaborador` / `colab123` (colaborador).\n\n"
-        "Clique em **Authorize** para se autenticar."
-    ),
+    description="Publicação e consulta de comunicados internos.",
     version="1.0.0",
     lifespan=lifespan,
 )
 
 app.include_router(auth.router)
 app.include_router(comunicados.router)
+
+
+@app.get("/", include_in_schema=False)
+def interface():
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
